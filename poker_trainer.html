@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>♠ Poker Trainer</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #0F172A; color: #fff; font-family: system-ui, -apple-system, sans-serif; min-height: 100vh; }
+#app { max-width: 500px; margin: 0 auto; padding: 14px; }
+button { font-family: inherit; cursor: pointer; transition: filter 0.12s; }
+button:not([disabled]):hover { filter: brightness(1.12); }
+button[disabled] { cursor: default; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+'use strict';
+
+// ── DATA ──────────────────────────────────────────────────
+const RANKS = ['A','K','Q','J','T','9','8','7','6','5','4','3','2'];
+const SCORES = {
+  'AA':9,'AKs':9,'AQs':8,'AJs':7,'ATs':6,'A9s':5,'A8s':4,'A7s':4,'A6s':4,'A5s':4,'A4s':4,'A3s':4,'A2s':4,
+  'AKo':9,'KK':9,'KQs':7,'KJs':6,'KTs':5,'K9s':4,'K8s':3,'K7s':3,'K6s':3,'K5s':3,'K4s':3,'K3s':3,'K2s':3,
+  'AQo':6,'KQo':5,'QQ':9,'QJs':5,'QTs':4,'Q9s':4,'Q8s':3,'Q7s':2,'Q6s':2,'Q5s':2,'Q4s':2,'Q3s':2,'Q2s':2,
+  'AJo':5,'KJo':4,'QJo':3,'JJ':8,'JTs':4,'J9s':4,'J8s':3,'J7s':2,'J6s':1,'J5s':1,'J4s':1,'J3s':1,'J2s':1,
+  'ATo':4,'KTo':3,'QTo':2,'JTo':2,'TT':7,'T9s':4,'T8s':3,'T7s':2,'T6s':1,'T5s':0,'T4s':0,'T3s':0,'T2s':0,
+  'A9o':3,'K9o':2,'Q9o':2,'J9o':2,'T9o':2,'99':6,'98s':3,'97s':2,'96s':1,'95s':0,'94s':0,'93s':0,'92s':0,
+  'A8o':2,'K8o':0,'Q8o':0,'J8o':0,'T8o':0,'98o':0,'88':5,'87s':2,'86s':1,'85s':0,'84s':0,'83s':0,'82s':0,
+  'A7o':2,'K7o':0,'Q7o':0,'J7o':0,'T7o':0,'97o':0,'87o':0,'77':4,'76s':2,'75s':1,'74s':0,'73s':0,'72s':0,
+  'A6o':2,'K6o':0,'Q6o':0,'J6o':0,'T6o':0,'96o':0,'86o':0,'76o':0,'66':4,'65s':2,'64s':1,'63s':0,'62s':0,
+  'A5o':2,'K5o':0,'Q5o':0,'J5o':0,'T5o':0,'95o':0,'85o':0,'75o':0,'65o':0,'55':4,'54s':2,'53s':0,'52s':0,
+  'A4o':0,'K4o':0,'Q4o':0,'J4o':0,'T4o':0,'94o':0,'84o':0,'74o':0,'64o':0,'54o':0,'44':3,'43s':0,'42s':0,
+  'A3o':0,'K3o':0,'Q3o':0,'J3o':0,'T3o':0,'93o':0,'83o':0,'73o':0,'63o':0,'53o':0,'43o':0,'33':3,'32s':0,
+  'A2o':0,'K2o':0,'Q2o':0,'J2o':0,'T2o':0,'92o':0,'82o':0,'72o':0,'62o':0,'52o':0,'42o':0,'32o':0,'22':3
+};
+
+const BG  = {9:'#7C3AED',8:'#DC2626',7:'#EA580C',6:'#EAB308',5:'#166534',4:'#84CC16',3:'#0891B2',2:'#FFFFFF',1:'#64748B',0:'#1E293B'};
+const FG  = {9:'#C4B5FD',8:'#FCA5A5',7:'#FDBA74',6:'#FEF08A',5:'#86EFAC',4:'#ECFCCB',3:'#67E8F9',2:'#FFFFFF',1:'#F1F5F9',0:'#475569'};
+const OL  = '-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000';
+const ss  = (s, ex='') => `background:${BG[s]};color:${FG[s]};${s===2?`text-shadow:${OL};`:''}${ex}`;
+
+const GRID     = RANKS.map((r,ri) => RANKS.map((_,ci) => ri===ci ? RANKS[ri]+RANKS[ci] : ci>ri ? RANKS[ri]+RANKS[ci]+'s' : RANKS[ci]+RANKS[ri]+'o'));
+const ALL_H    = GRID.flat();
+const NZ_H     = ALL_H.filter(h => SCORES[h] > 0);
+
+// ── HELPERS ───────────────────────────────────────────────
+const isS   = h => h.endsWith('s');
+const isO   = h => h.endsWith('o');
+const isP   = h => !h.endsWith('s') && !h.endsWith('o');
+const RV    = {A:14,K:13,Q:12,J:11,T:10,'9':9,'8':8,'7':7,'6':6,'5':5,'4':4,'3':3,'2':2};
+const isSC  = h => isS(h) && Math.abs(RV[h[0]]-RV[h[1]])===1 && Math.min(RV[h[0]],RV[h[1]])>=5;
+const isAxS = h => isS(h) && h[0]==='A';
+const htype = h => isS(h)?'Suited':isO(h)?'Offsuit':'Pocket Pair';
+const rnd   = a => a[Math.floor(Math.random()*a.length)];
+const pct   = (c,t) => t>0 ? Math.round(c/t*100) : null;
+
+// ── ACTION LOGIC ──────────────────────────────────────────
+const POS  = ['UTG','HJ','CO','BTN','SB'];
+const RFI  = {UTG:4,HJ:4,CO:3,BTN:2,SB:2};
+const T3B  = {UTG:6,HJ:6,CO:5,BTN:4,SB:4};
+const BBT  = {UTG:9,HJ:9,CO:8,BTN:7,SB:7};
+const F4P  = ['UTG','HJ','CO','BTN'];
+const OCOL = {'レイズ':'#16A34A','フォールド':'#475569','3bet':'#7C3AED','スルー':'#475569','4bet':'#DC2626','コール':'#2563EB','常に3bet':'#7C3AED','レイズとコールを混ぜる':'#0D9488','フォールドと3betを混ぜる':'#9333EA','常にレイズ':'#7C3AED','常にコール':'#2563EB','常にフォールド':'#475569'};
+
+const canRFI = (h,p) => SCORES[h] >= RFI[p];
+const canBBD = (h,rp) => { const s=SCORES[h],uh=['UTG','HJ'].includes(rp); return uh?(isO(h)?s>=3:s>=2):s>=1; };
+const getBBD = (h,rp) => { const s=SCORES[h]; if(s>=BBT[rp]) return '常にレイズ'; if(s===RFI[rp]-1||isSC(h)) return 'レイズとコールを混ぜる'; if(canBBD(h,rp)) return '常にコール'; return '常にフォールド'; };
+const get3B  = (h,rp,mp) => {
+  const s=SCORES[h];
+  if(['BTN','SB'].includes(mp)&&['UTG','HJ'].includes(rp)){
+    if(s<=3) return 'フォールド';
+    if(isS(h)||isP(h)){ if(s===9) return '常に3bet'; if(s>=5&&s<=8) return 'レイズとコールを混ぜる'; if(s===4&&isAxS(h)) return 'フォールドと3betを混ぜる'; return 'フォールド'; }
+    return s>=T3B[rp]?'3bet':'フォールド';
+  }
+  return s>=T3B[rp]?'3bet':'フォールド';
+};
+const get3BO = (rp,mp) => (['BTN','SB'].includes(mp)&&['UTG','HJ'].includes(rp)) ? ['常に3bet','レイズとコールを混ぜる','フォールドと3betを混ぜる','フォールド'] : ['3bet','フォールド'];
+const get4B  = (h,mp) => {
+  const s=SCORES[h],uh=['UTG','HJ'].includes(mp),tmin=uh?6:mp==='CO'?5:4,d=s-tmin;
+  if(isO(h)||isP(h)) return d>=1?'4bet':'フォールド';
+  if(d===1) return 'レイズとコールを混ぜる';
+  if(uh) return d>=3?'4bet':d>=2?'コール':'フォールド';
+  return d>=4?'4bet':d>=2?'コール':'フォールド';
+};
+
+function genScen(type, pool) {
+  const h=rnd(pool), sc=SCORES[h];
+  if(type==='rfi'){
+    const p=rnd(POS);
+    return {type,h,sc,ctx:`あなた：${p}`,q:'オープンレイズできる？',ans:canRFI(h,p)?'レイズ':'フォールド',opts:['レイズ','フォールド'],hint:`${p} RFI最低スコア: ${RFI[p]}`};
+  }
+  if(type==='bbd'){
+    const rp=rnd(POS),dm=['UTG','HJ'].includes(rp)?(isO(h)?3:2):1;
+    return {type,h,sc,ctx:`あなた：BB　相手：${rp}`,q:'アクションは？',ans:getBBD(h,rp),opts:['常にレイズ','レイズとコールを混ぜる','常にコール','常にフォールド'],hint:`常にレイズ:${BBT[rp]}以上 / レイズ混:スコア${RFI[rp]-1}orSC65+ / コール:${dm}以上`};
+  }
+  if(type==='3bet'){
+    const OR=['UTG','HJ','CO','BTN','SB'],mp=rnd(OR.filter((_,i)=>i>0)),rp=rnd(OR.slice(0,OR.indexOf(mp)));
+    const opts=get3BO(rp,mp),ans=get3B(h,rp,mp),cold=['BTN','SB'].includes(mp)&&['UTG','HJ'].includes(rp);
+    return {type,h,sc,ctx:`あなた：${mp}　${rp}がレイズ`,q:'アクションは？',ans,opts,hint:cold?`score≤3:フォールド / S/P 9:常に3bet / S/P 5-8:レイズ混 / Axs4:フォールド混 / Off ${T3B[rp]}+:3bet`:`vs ${rp} 3bet最低: ${T3B[rp]}`};
+  }
+  if(type==='4bet'){
+    const mp=rnd(F4P),fp=pool.filter(x=>SCORES[x]>=RFI[mp]),fh=fp.length?rnd(fp):h,fsc=SCORES[fh];
+    const action=get4B(fh,mp),uh=['UTG','HJ'].includes(mp),tmin=uh?6:mp==='CO'?5:4,d=fsc-tmin;
+    return {type,h:fh,sc:fsc,ctx:`あなた：${mp}でオープン → 相手が3bet`,q:'アクションは？',ans:action,opts:['4bet','レイズとコールを混ぜる','コール','フォールド'],hint:`${mp} 3bet基準:${tmin} (差:${d>=0?'+':''}${d}) S:+1→レイズ混/+${uh?'2:コール/+3+:4bet':'2-3:コール/+4+:4bet'} Off:+1以上→4bet`};
+  }
+}
+
+// ── STATE ─────────────────────────────────────────────────
+var S = {
+  tool:'score',
+  st_tab:'quiz', st_range:'all', st_nz:true, st_weak:false,
+  st_hand:null, st_fb:null, st_c:0, st_t:0, st_stats:{},
+  at_mode:'mix', at_nz:true, at_score:true,
+  at_scen:null, at_fb:null, at_hint:false,
+  at_c:0, at_t:0, at_ts:{rfi:{c:0,t:0},bbd:{c:0,t:0},'3bet':{c:0,t:0},'4bet':{c:0,t:0}}
+};
+
+function stPool() {
+  let b = S.st_nz ? NZ_H : ALL_H;
+  if(S.st_range==='high') b = b.filter(h=>SCORES[h]>=5);
+  if(S.st_range==='low')  b = b.filter(h=>SCORES[h]>=1&&SCORES[h]<=5);
+  if(!S.st_weak) return b;
+  return b.filter(h=>{ const s=S.st_stats[h]; return !s||s.t<3||s.c/s.t<0.75; });
+}
+function nextST() { const p=stPool(); if(p.length) S.st_hand=rnd(p); S.st_fb=null; }
+function nextAT() { const p=S.at_nz?NZ_H:ALL_H, types=S.at_mode==='mix'?['rfi','bbd','3bet','4bet']:[S.at_mode]; S.at_scen=genScen(rnd(types),p); S.at_fb=null; S.at_hint=false; }
+
+// ── RENDER ────────────────────────────────────────────────
+const TI = {mix:{l:'🔀 Mix',c:'#6366F1'},rfi:{l:'🚀 RFI',c:'#22C55E'},bbd:{l:'🛡 BB守備',c:'#06B6D4'},'3bet':{l:'⚡ 3bet',c:'#F59E0B'},'4bet':{l:'🔥 4bet',c:'#EF4444'}};
+
+function r() { document.getElementById('app').innerHTML = buildApp(); }
+
+function buildApp() {
+  const tabs = [['score','🃏 スコア'],['action','⚡ アクション']].map(([id,l]) =>
+    `<button onclick="A.tool('${id}')" style="flex:1;padding:10px 0;border:none;border-radius:9px;font-weight:700;font-size:13px;background:${S.tool===id?'#3B82F6':'transparent'};color:${S.tool===id?'#fff':'#64748B'}">${l}</button>`
+  ).join('');
+  return `<div style="display:flex;background:#1E293B;border-radius:12px;padding:3px;margin-bottom:16px;gap:3px">${tabs}</div>${S.tool==='score'?bScore():bAction()}`;
+}
+
+// ─ Score Trainer ─
+function bScore() {
+  const legend = [9,8,7,6,5,4,3,2,1,0].map(s=>`<div style="${ss(s,'border-radius:6px;padding:3px 9px;font-size:11px;font-weight:700;border:1px solid rgba(0,0,0,0.15);display:inline-block')}">${s}</div>`).join('');
+  const stabs  = [['quiz','🎯 クイズ'],['grid','📊 グリッド']].map(([t,l])=>
+    `<button onclick="A.stTab('${t}')" style="flex:1;padding:9px 0;border:none;border-radius:9px;font-weight:700;font-size:13px;background:${S.st_tab===t?'#3B82F6':'transparent'};color:${S.st_tab===t?'#fff':'#64748B'}">${l}</button>`
+  ).join('');
+  return `
+    <div style="text-align:center;margin-bottom:14px">
+      <div style="font-size:18px;font-weight:800;letter-spacing:2px">♠ HAND SCORE TRAINER</div>
+      <div style="font-size:11px;color:#475569;letter-spacing:1px;margin-top:2px">CASH GAME · SCORE 0–9</div>
+    </div>
+    <div style="display:flex;background:#1E293B;border-radius:12px;padding:3px;margin-bottom:12px;gap:3px">${stabs}</div>
+    <div style="display:flex;gap:3px;margin-bottom:12px;flex-wrap:wrap;justify-content:center">${legend}</div>
+    ${S.st_tab==='quiz'?bSQ():bSG()}`;
+}
+
+function bSQ() {
+  const ranges = [['all','全スコア'],['high','9〜5'],['low','5〜1']].map(([v,l])=>
+    `<button onclick="A.stRange('${v}')" style="flex:1;padding:7px 0;border:none;border-radius:7px;font-weight:700;font-size:12px;background:${S.st_range===v?'#6366F1':'transparent'};color:${S.st_range===v?'#fff':'#64748B'}">${l}</button>`
+  ).join('');
+  const p = pct(S.st_c, S.st_t);
+  const statsBar = p!==null ? `<div style="background:#1E293B;border-radius:8px;padding:7px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center"><span style="color:#64748B;font-size:12px">正答率</span><span style="font-weight:800;font-size:16px;color:${p>=80?'#22C55E':p>=60?'#EAB308':'#EF4444'}">${p}% <span style="color:#475569;font-weight:400;font-size:12px">(${S.st_c}/${S.st_t})</span></span></div>` : '';
+
+  let handCard = '';
+  if(S.st_hand) {
+    const h=S.st_hand, sc=SCORES[h];
+    const hc = S.st_fb ? (sc>0?FG[sc]:'#475569') : '#F1F5F9';
+    const fb = S.st_fb ? `<div style="margin-top:14px;padding:10px 16px;background:rgba(0,0,0,0.25);border-radius:10px;text-align:center">${
+      S.st_fb.ok
+        ? `<div style="color:#22C55E;font-weight:800;font-size:20px">✓ 正解！ Score ${S.st_fb.ans}</div>`
+        : `<div style="color:#EF4444;font-weight:700;font-size:15px;margin-bottom:4px">✗ 不正解</div>
+           <div style="color:#94A3B8;font-size:13px">正解: <span style="${ss(S.st_fb.ans,'border-radius:5px;padding:1px 8px;font-weight:800;font-size:18px')}">${S.st_fb.ans}</span>
+           　あなた: <span style="${ss(S.st_fb.chosen,'border-radius:5px;padding:1px 8px;font-weight:800;font-size:18px')}">${S.st_fb.chosen}</span></div>`
+    }</div>` : '';
+    handCard = `<div style="background:#1E293B;border-radius:16px;padding:24px 20px;text-align:center;margin-bottom:14px;border:2px solid ${S.st_fb?(S.st_fb.ok?'#22C55E':'#EF4444'):'#334155'}">
+      <div style="color:#475569;font-size:12px;margin-bottom:8px;letter-spacing:1px">このハンドのスコアは？</div>
+      <div style="font-size:56px;font-weight:900;letter-spacing:4px;line-height:1;margin-bottom:4px;color:${hc}">${h}</div>
+      <div style="font-size:11px;color:#334155;letter-spacing:1px">${htype(h)}</div>
+      ${fb}
+    </div>`;
+  }
+
+  const sBtns = [9,8,7,6,5,4,3,2,1,0].map(s => {
+    let style=ss(s,'border:none;border-radius:10px;padding:17px 0;font-size:22px;font-weight:800;width:100%'), op='1', dis='';
+    if(S.st_fb){ dis='disabled'; if(s!==S.st_fb.ans){ if(s===S.st_fb.chosen&&!S.st_fb.ok) style=`background:#7F1D1D;color:#fff;border:none;border-radius:10px;padding:17px 0;font-size:22px;font-weight:800;width:100%`; else op='0.2'; } }
+    return `<button onclick="A.stAns(${s})" ${dis} style="${style};opacity:${op};cursor:${dis?'default':'pointer'}">${s}</button>`;
+  }).join('');
+
+  const nextBtn = S.st_fb ? `<button onclick="A.stNext()" style="width:100%;background:linear-gradient(135deg,#3B82F6,#1D4ED8);color:#fff;border:none;border-radius:12px;padding:14px 0;font-size:15px;font-weight:700;margin-bottom:14px">次のハンド → <span style="font-size:11px;opacity:0.6">(Enter)</span></button>` : '';
+
+  const we = Object.entries(S.st_stats).filter(([,s])=>s.t>=2&&s.c/s.t<0.75).sort(([,a],[,b])=>a.c/a.t-b.c/b.t).slice(0,15);
+  const weakHtml = Object.keys(S.st_stats).length>0 ? `<div style="margin-top:16px;background:#1E293B;border-radius:12px;padding:10px 14px"><div style="font-size:11px;color:#475569;font-weight:700;margin-bottom:8px;letter-spacing:1px">弱点ハンド</div><div style="display:flex;flex-wrap:wrap;gap:4px">${
+    we.length>0 ? we.map(([h,s])=>`<div style="${ss(SCORES[h],'border-radius:6px;padding:3px 8px;font-size:11px;font-weight:700;opacity:0.85;display:inline-block')}">${h} ${Math.round(s.c/s.t*100)}%</div>`).join('')
+    : '<div style="color:#22C55E;font-size:12px">✓ 弱点ハンドなし</div>'
+  }</div></div>` : '';
+
+  return `
+    <div style="display:flex;background:#1E293B;border-radius:10px;padding:3px;margin-bottom:12px;gap:3px">${ranges}</div>
+    <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;align-items:center">
+      <button onclick="A.stNZ()" style="padding:5px 11px;border-radius:6px;font-size:12px;font-weight:600;border:1px solid ${S.st_nz?'#3B82F6':'#334155'};background:${S.st_nz?'rgba(59,130,246,0.15)':'transparent'};color:${S.st_nz?'#93C5FD':'#64748B'}">${S.st_nz?'✓ スコア1以上のみ':'スコア1以上のみ'}</button>
+      <button onclick="A.stWeak()" style="padding:5px 11px;border-radius:6px;font-size:12px;font-weight:600;border:1px solid ${S.st_weak?'#F59E0B':'#334155'};background:${S.st_weak?'rgba(245,158,11,0.15)':'transparent'};color:${S.st_weak?'#FCD34D':'#64748B'}">${S.st_weak?'⚡ 弱点 ON':'弱点モード'}</button>
+      <button onclick="A.stReset()" style="margin-left:auto;padding:5px 10px;border-radius:6px;border:1px solid #334155;background:transparent;color:#64748B;font-size:11px">リセット</button>
+    </div>
+    ${statsBar}${handCard}
+    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin-bottom:14px">${sBtns}</div>
+    ${nextBtn}${weakHtml}`;
+}
+
+function bSG() {
+  const th = ['', ...RANKS].map(r=>`<th style="text-align:center;font-size:10px;color:#64748B;font-weight:700;padding:2px;min-width:34px">${r}</th>`).join('');
+  const rows = RANKS.map((r,ri) => {
+    const cells = RANKS.map((_,ci) => {
+      const h=GRID[ri][ci], s=SCORES[h];
+      return `<td style="${ss(s,'border-radius:3px;min-width:34px;height:30px;text-align:center;vertical-align:middle;padding:0')}">
+        <div style="font-size:6px;color:${s===2?'#1E293B':'rgba(255,255,255,0.5)'};line-height:1.2">${h}</div>
+        <div style="font-size:10px;font-weight:800;line-height:1.4${s===2?`;text-shadow:${OL};color:#fff`:''}">${s}</div>
+      </td>`;
+    }).join('');
+    return `<tr><th style="font-size:10px;color:#64748B;font-weight:700;text-align:right;padding-right:3px">${r}</th>${cells}</tr>`;
+  }).join('');
+  return `<div style="font-size:11px;color:#475569;margin-bottom:8px;text-align:center">右上: スーテッド　左下: オフスート　対角: ペア</div><div style="overflow-x:auto"><table style="border-collapse:separate;border-spacing:2px;margin:0 auto"><thead><tr>${th}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+// ─ Action Trainer ─
+function bAction() {
+  const mTabs = Object.entries(TI).map(([id,{l,c}])=>
+    `<button onclick="A.atMode('${id}')" style="flex:1;padding:7px 2px;border:none;border-radius:9px;font-weight:700;font-size:10px;background:${S.at_mode===id?c:'transparent'};color:${S.at_mode===id?'#fff':'#64748B'}">${l}</button>`
+  ).join('');
+  const p = pct(S.at_c, S.at_t);
+  const sess = p!==null ? `<div style="background:#1E293B;border-radius:8px;padding:5px 12px;font-size:12px;display:flex;gap:8px;align-items:center"><span style="color:#64748B">正答率</span><span style="font-weight:800;color:${p>=80?'#22C55E':p>=60?'#EAB308':'#EF4444'}">${p}% (${S.at_c}/${S.at_t})</span></div>` : '';
+  const ts = ['rfi','bbd','3bet','4bet'].map(t => {
+    const s=S.at_ts[t], p2=pct(s.c,s.t);
+    return `<div style="flex:1;background:#1E293B;border-radius:8px;padding:6px 4px;text-align:center;border:1px solid ${S.at_mode===t?TI[t].c:'transparent'}">
+      <div style="font-size:9px;color:#64748B;font-weight:700;margin-bottom:2px">${TI[t].l}</div>
+      <div style="font-size:12px;font-weight:800;color:${p2===null?'#334155':p2>=80?'#22C55E':p2>=60?'#EAB308':'#EF4444'}">${p2===null?'—':p2+'%'}</div>
+      ${s.t>0?`<div style="font-size:9px;color:#475569">${s.c}/${s.t}</div>`:''}
+    </div>`;
+  }).join('');
+
+  let scenHtml = '';
+  if(S.at_scen) {
+    const sc=S.at_scen, s=sc.sc;
+    const hc = S.at_score ? (s>0?FG[s]:'#475569') : (S.at_fb?(s>0?FG[s]:'#475569'):'#F1F5F9');
+    const stag = (S.at_score||S.at_fb) ? `<span style="${ss(s,'border-radius:5px;padding:1px 8px;font-size:11px;font-weight:700')}">Score ${s}</span>` : '';
+    const hint = S.at_hint ? `<div style="background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.3);border-radius:8px;padding:8px 12px;font-size:11px;color:#A5B4FC;margin-top:8px;line-height:1.6">📌 ${sc.hint}</div>` : '';
+    const fb = S.at_fb ? `<div style="margin-top:12px;padding:10px 14px;background:rgba(0,0,0,0.25);border-radius:10px;text-align:center">${
+      S.at_fb.ok
+        ? `<div style="color:#22C55E;font-weight:800;font-size:18px">✓ 正解！ ${S.at_fb.correct}</div>`
+        : `<div style="color:#EF4444;font-weight:700;font-size:15px">✗ 不正解</div>
+           <div style="color:#94A3B8;font-size:13px;margin-top:4px">正解: <b style="color:#fff">${S.at_fb.correct}</b>　あなた: <b style="color:#EF4444">${S.at_fb.choice}</b></div>`
+    }</div>` : '';
+    const n=sc.opts.length, cols=n===4?'repeat(2,1fr)':n===3?'repeat(3,1fr)':'repeat(2,1fr)';
+    const oBtns = sc.opts.map((opt,i) => {
+      const base=OCOL[opt]||'#475569'; let bg=base, op='1', dis='';
+      if(S.at_fb){ dis='disabled'; if(opt!==S.at_fb.correct){ if(opt===S.at_fb.choice&&!S.at_fb.ok) bg='#7F1D1D'; else op='0.2'; } }
+      return `<button onclick="A.atAns(${i})" ${dis} style="background:${bg};color:#fff;border:none;border-radius:12px;padding:16px 8px;font-size:${n>=4?'12':'16'}px;font-weight:700;cursor:${dis?'default':'pointer'};opacity:${op};width:100%;line-height:1.3">${opt}</button>`;
+    }).join('');
+    const nxtB = S.at_fb ? `<button onclick="A.atNext()" style="width:100%;background:linear-gradient(135deg,#3B82F6,#1D4ED8);color:#fff;border:none;border-radius:12px;padding:14px 0;font-size:15px;font-weight:700">次の問題 → <span style="font-size:11px;opacity:0.6">(Enter)</span></button>` : '';
+    scenHtml = `
+      <div style="background:#1E293B;border-radius:16px;padding:22px 20px;margin-bottom:14px;border:2px solid ${S.at_fb?(S.at_fb.ok?'#22C55E':'#EF4444'):'#334155'}">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+          <div style="background:${TI[sc.type].c};border-radius:6px;padding:2px 10px;font-size:11px;font-weight:700">${TI[sc.type].l}</div>
+          <button onclick="A.atHint()" style="background:${S.at_hint?'rgba(99,102,241,0.2)':'transparent'};border:1px solid ${S.at_hint?'#6366F1':'#334155'};border-radius:6px;padding:2px 10px;color:${S.at_hint?'#A5B4FC':'#64748B'};font-size:11px">💡 ヒント</button>
+        </div>
+        <div style="color:#94A3B8;font-size:13px;margin-bottom:10px;padding:8px 12px;background:rgba(0,0,0,0.2);border-radius:8px">${sc.ctx}</div>
+        <div style="text-align:center;margin-bottom:8px">
+          <div style="font-size:56px;font-weight:900;letter-spacing:4px;color:${hc};line-height:1">${sc.h}</div>
+          <div style="display:flex;justify-content:center;gap:8px;margin-top:6px"><span style="font-size:11px;color:#475569">${htype(sc.h)}</span>${stag}</div>
+        </div>
+        ${hint}
+        <div style="text-align:center;color:#CBD5E1;font-size:14px;font-weight:600;margin-top:12px">${sc.q}</div>
+        ${fb}
+      </div>
+      <div style="display:grid;grid-template-columns:${cols};gap:8px;margin-bottom:14px">${oBtns}</div>
+      ${nxtB}`;
+  }
+
+  return `
+    <div style="text-align:center;margin-bottom:12px">
+      <div style="font-size:18px;font-weight:800;letter-spacing:2px">♠ ACTION TRAINER</div>
+      <div style="font-size:11px;color:#475569;letter-spacing:1px">CASH GAME · PREFLOP DECISIONS</div>
+    </div>
+    <div style="display:flex;gap:3px;background:#1E293B;border-radius:12px;padding:3px;margin-bottom:12px">${mTabs}</div>
+    <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;align-items:center">
+      ${sess}
+      <button onclick="A.atNZ()" style="padding:5px 10px;border-radius:6px;border:1px solid ${S.at_nz?'#3B82F6':'#334155'};background:${S.at_nz?'rgba(59,130,246,0.15)':'transparent'};color:${S.at_nz?'#93C5FD':'#64748B'};font-size:11px;font-weight:600">${S.at_nz?'✓ スコア1以上のみ':'スコア1以上のみ'}</button>
+      <button onclick="A.atScore()" style="padding:5px 10px;border-radius:6px;border:1px solid ${S.at_score?'#A855F7':'#334155'};background:${S.at_score?'rgba(168,85,247,0.15)':'transparent'};color:${S.at_score?'#D8B4FE':'#64748B'};font-size:11px;font-weight:600">${S.at_score?'👁 スコア表示中':'👁 スコア非表示'}</button>
+      <button onclick="A.atReset()" style="margin-left:auto;padding:5px 10px;border-radius:6px;border:1px solid #334155;background:transparent;color:#64748B;font-size:11px">リセット</button>
+    </div>
+    <div style="display:flex;gap:4px;margin-bottom:14px">${ts}</div>
+    ${scenHtml}`;
+}
+
+// ── ACTIONS (var so inline onclick can reach it) ───────────
+var A = {
+  tool(t)   { S.tool=t; r(); },
+  stTab(t)  { S.st_tab=t; r(); },
+  stRange(v){ S.st_range=v; if(!S.st_fb) nextST(); r(); },
+  stNZ()    { S.st_nz=!S.st_nz; if(!S.st_fb) nextST(); r(); },
+  stWeak()  { S.st_weak=!S.st_weak; if(!S.st_fb) nextST(); r(); },
+  stReset() { S.st_c=0; S.st_t=0; S.st_stats={}; S.st_fb=null; nextST(); r(); },
+  stNext()  { nextST(); r(); },
+  stAns(s)  {
+    if(S.st_fb||!S.st_hand) return;
+    const ok=s===SCORES[S.st_hand];
+    S.st_fb={ok,ans:SCORES[S.st_hand],chosen:s};
+    if(!S.st_stats[S.st_hand]) S.st_stats[S.st_hand]={c:0,t:0};
+    S.st_stats[S.st_hand].c+=ok?1:0; S.st_stats[S.st_hand].t++;
+    S.st_c+=ok?1:0; S.st_t++; r();
+  },
+  atMode(m) { S.at_mode=m; nextAT(); r(); },
+  atNZ()    { S.at_nz=!S.at_nz; nextAT(); r(); },
+  atScore() { S.at_score=!S.at_score; r(); },
+  atHint()  { S.at_hint=!S.at_hint; r(); },
+  atReset() { S.at_c=0; S.at_t=0; S.at_ts={rfi:{c:0,t:0},bbd:{c:0,t:0},'3bet':{c:0,t:0},'4bet':{c:0,t:0}}; nextAT(); r(); },
+  atNext()  { nextAT(); r(); },
+  atAns(i)  {
+    if(S.at_fb||!S.at_scen) return;
+    const opt=S.at_scen.opts[i], ok=opt===S.at_scen.ans;
+    S.at_fb={ok,choice:opt,correct:S.at_scen.ans};
+    S.at_ts[S.at_scen.type].c+=ok?1:0; S.at_ts[S.at_scen.type].t++;
+    S.at_c+=ok?1:0; S.at_t++; r();
+  }
+};
+
+// ── KEYBOARD ──────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if(e.key!=='Enter') return;
+  if(S.tool==='score'&&S.st_fb)  A.stNext();
+  if(S.tool==='action'&&S.at_fb) A.atNext();
+});
+
+// ── INIT ──────────────────────────────────────────────────
+nextST(); nextAT(); r();
+</script>
+</body>
+</html>
